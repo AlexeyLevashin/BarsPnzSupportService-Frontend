@@ -1,10 +1,10 @@
 import { axiosInstance } from './axiosInstance';
-import type { CreateEmployeeRequest, GetEmployeeResponse } from '../types/employee.types';
-import type { PagedResponse, PaginationParams } from '../types/common.types';
+import type { CreateEmployeeRequest, EmployeeFilterParams, GetEmployeeResponse } from '../types/employee.types';
+import type { PagedResponse } from '../types/common.types';
 
 export const employeeApi = {
-    getAll: async (pageData: PaginationParams): Promise<PagedResponse<GetEmployeeResponse>> => {
-        const response = await axiosInstance.get('/employees', { params: pageData });
+    getAll: async (filter: EmployeeFilterParams): Promise<PagedResponse<GetEmployeeResponse>> => {
+        const response = await axiosInstance.get('/employees', { params: filter });
         return response.data as PagedResponse<GetEmployeeResponse>;
     },
 

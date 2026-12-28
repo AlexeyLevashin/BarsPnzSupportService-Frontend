@@ -1,15 +1,15 @@
 // api/request.api.ts
 import { axiosInstance } from './axiosInstance';
-import type { PagedResponse, PaginationParams } from '../types/common.types';
-import type { GetRequestResponse, CreateRequestDto, CreatePhoneRequestDto, MergeRequestsDto, UpdateRequestDto, UpdateStatusDto } from '../types/request.types';
+import type { PagedResponse } from '../types/common.types';
+import type { GetRequestResponse, CreateRequestDto, CreatePhoneRequestDto, MergeRequestsDto, UpdateRequestDto, UpdateStatusDto, RequestFilterParams } from '../types/request.types';
 
 export const requestApi = {
-    getAll: async (pageData: PaginationParams): Promise<PagedResponse<GetRequestResponse>> => {
-        const response = await axiosInstance.get('/requests/all', { params: pageData });
+    getAll: async (filter: RequestFilterParams): Promise<PagedResponse<GetRequestResponse>> => {
+        const response = await axiosInstance.get('/requests/all', { params: filter });
         return response.data;
     },
-    getMy: async (pageData: PaginationParams): Promise<PagedResponse<GetRequestResponse>> => {
-        const response = await axiosInstance.get('/requests/all/my', { params: pageData });
+    getMy: async (filter: RequestFilterParams): Promise<PagedResponse<GetRequestResponse>> => {
+        const response = await axiosInstance.get('/requests/all/my', { params: filter });
         return response.data;
     },
     getById: async (id: string): Promise<GetRequestResponse> => {

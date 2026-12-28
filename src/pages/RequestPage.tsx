@@ -1,16 +1,17 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 
 import '../css/institution.css';
 import '../css/requestDetails.css';
+import '../css/filters.css';
 
 import { requestService } from '../services/request.service';
 import { authService } from '../services/auth.service';
 import { fileService } from '../services/file.service';
 import { institutionService } from '../services/institution.service';
 import { UserRole } from '../types/user.types';
-import type { CreatePhoneRequestDto, CreateRequestFormState, GetRequestResponse, RequestActivityNotification } from '../types/request.types';
+import type { CreatePhoneRequestDto, CreateRequestFormState, GetRequestResponse, RequestActivityNotification, RequestFilterParams } from '../types/request.types';
 import { Priority, RequestStatus, RequestType } from '../types/request.types';
 import { userService } from '../services/user.service';
 import type { GetOperatorResponse, GetUserResponse } from '../types/user.types';
@@ -19,8 +20,17 @@ import type { InstitutionResponse } from '../types/institution.types';
 import { PageHeader } from '../components/ui/PageHeader';
 import { TableToolbar } from '../components/ui/TableToolbar';
 import { type ColumnDef, DataTable } from '../components/ui/DataTable';
+import { MultiSelectChips } from '../components/ui/MultiSelectChips';
+import { MultiSelectDropdown } from '../components/ui/MultiSelectDropdown';
 import { useSignalR } from "../hooks/useSignalR";
+import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { getErrorMessage } from '../lib/errorHandler';
+import {
+    dateInputToUtcNextDayStart,
+    dateInputToUtcStart,
+    parsePage,
+    updateSearchParams
+} from '../lib/filterParams';
 
 const priorityOptions = [
     { value: Priority.Normal, label: 'Обычный' },
@@ -45,6 +55,23 @@ const statusLabels: Record<RequestStatus, string> = {
     [RequestStatus.Merged]: 'Объединена',
 };
 
+// Merged всегда скрыт на бэкенде, Analysis отсутствует в доменной модели
+const statusFilterOptions = [
+    { value: RequestStatus.New, label: statusLabels[RequestStatus.New] },
+    { value: RequestStatus.InProgress, label: statusLabels[RequestStatus.InProgress] },
+    { value: RequestStatus.ClientDataRequest, label: statusLabels[RequestStatus.ClientDataRequest] },
+    { value: RequestStatus.PendingReview, label: statusLabels[RequestStatus.PendingReview] },
+    { value: RequestStatus.Closed, label: statusLabels[RequestStatus.Closed] },
+    { value: RequestStatus.Canceled, label: statusLabels[RequestStatus.Canceled] },
+];
+
+const requestSortOptions = [
+    { value: 'createdAt', label: 'По дате создания' },
+    { value: 'priority', label: 'По приоритету' },
+    { value: 'status', label: 'По статусу' },
+    { value: 'closedAt', label: 'По дате закрытия' },
+];
+
 const formatDate = (dateString?: string | null) => {
     if (!dateString) return '-';
     return new Date(dateString).toLocaleString('ru-RU', {
@@ -62,8 +89,24 @@ export const RequestsPage = () => {
     const requiresInstitution = currentUser?.role === UserRole.User || currentUser?.role === UserRole.UserAdmin;
 
     const [searchParams, setSearchParams] = useSearchParams();
-    const page = parseInt(searchParams.get('page') || '1', 10);
-    const pageSize = parseInt(searchParams.get('pageSize') || '10', 10);
+    const page = parsePage(searchParams.get('page'));
+    const pageSize = parsePage(searchParams.get('pageSize'), 10);
+
+    const urlSearch = searchParams.get('search') ?? '';
+    const [searchInput, setSearchInput] = useState(urlSearch);
+    const debouncedSearch = useDebouncedValue(searchInput, 300);
+    const [isFiltersOpen, setIsFiltersOpen] = useState(false);
+
+    const selectedStatuses = searchParams.getAll('statuses') as RequestStatus[];
+    const selectedPriorities = searchParams.getAll('priorities') as Priority[];
+    const selectedTypes = searchParams.getAll('types') as RequestType[];
+    const selectedInstitutionIds = searchParams.getAll('institutionIds');
+    const operatorId = searchParams.get('operatorId') ?? '';
+    const createdFrom = searchParams.get('createdFrom') ?? '';
+    const createdTo = searchParams.get('createdTo') ?? '';
+    const sortBy = searchParams.get('sortBy') ?? 'createdAt';
+    const descending = searchParams.get('descending') !== 'false';
+    const searchKey = searchParams.toString();
 
     const [activeTab, setActiveTab] = useState<TabType>(hasTabs ? 'received' : 'sent');
     const [requests, setRequests] = useState<GetRequestResponse[]>([]);
@@ -107,11 +150,62 @@ export const RequestsPage = () => {
 
     const { connection } = useSignalR();
 
+    const applyFilterPatch = useCallback((patch: Record<string, string | string[] | null | undefined>) => {
+        setSearchParams(previous => updateSearchParams(previous, patch));
+    }, [setSearchParams]);
+
+    useEffect(() => {
+        // Пропускаем синхронизацию для собственного обновления URL из debounce,
+        // чтобы не затирать символы, набранные пользователем во время запроса.
+        if (urlSearch === debouncedSearch.trim()) return;
+        setSearchInput(urlSearch);
+    }, [urlSearch, debouncedSearch]);
+
+    useEffect(() => {
+        const normalized = debouncedSearch.trim();
+        if (normalized === urlSearch) return;
+        applyFilterPatch({ search: normalized || null });
+    }, [debouncedSearch, urlSearch, applyFilterPatch]);
+
+    const activeFilterCount =
+        (selectedStatuses.length > 0 ? 1 : 0) +
+        (selectedPriorities.length > 0 ? 1 : 0) +
+        (selectedTypes.length > 0 ? 1 : 0) +
+        (selectedInstitutionIds.length > 0 ? 1 : 0) +
+        (operatorId ? 1 : 0) +
+        (createdFrom ? 1 : 0) +
+        (createdTo ? 1 : 0);
+
+    const clearFilters = () => {
+        setSearchInput('');
+        applyFilterPatch({
+            search: null,
+            statuses: null,
+            priorities: null,
+            types: null,
+            institutionIds: null,
+            operatorId: null,
+            createdFrom: null,
+            createdTo: null,
+            sortBy: null,
+            descending: null,
+        });
+    };
+
     useEffect(() => {
         const handleClickOutside = () => setActiveMenuRowId(null);
         window.addEventListener('click', handleClickOutside);
         return () => window.removeEventListener('click', handleClickOutside);
     }, []);
+
+    useEffect(() => {
+        if (!hasTabs) return;
+        let cancelled = false;
+        userService.getOperators()
+            .then(ops => { if (!cancelled) setOperators(ops); })
+            .catch(() => { /* оператор необязателен для фильтра */ });
+        return () => { cancelled = true; };
+    }, [hasTabs]);
 
     useEffect(() => {
         const loadInstitutions = async () => {
@@ -142,6 +236,47 @@ export const RequestsPage = () => {
         void loadInstitutions();
     }, [hasTabs, requiresInstitution]);
 
+    const requestFilter = useMemo<RequestFilterParams>(() => ({
+        page,
+        pageSize,
+        search: urlSearch || undefined,
+        statuses: selectedStatuses.length > 0 ? selectedStatuses : undefined,
+        priorities: selectedPriorities.length > 0 ? selectedPriorities : undefined,
+        types: selectedTypes.length > 0 ? selectedTypes : undefined,
+        institutionIds: selectedInstitutionIds.length > 0 ? selectedInstitutionIds : undefined,
+        operatorId: operatorId || undefined,
+        createdFrom: dateInputToUtcStart(createdFrom),
+        createdTo: dateInputToUtcNextDayStart(createdTo),
+        sortBy,
+        descending,
+    }), [
+        page,
+        pageSize,
+        urlSearch,
+        searchKey,
+        sortBy,
+        descending,
+    ]);
+
+    const fetchRequests = useCallback(async () => {
+        setIsLoading(true);
+        try {
+            const res = activeTab === 'received'
+                ? await requestService.getAll(requestFilter)
+                : await requestService.getMy(requestFilter);
+            setRequests(res.items);
+            setTotalPages(res.pageInfo.totalPages);
+            setHasPrev(res.pageInfo.hasPreviousPage);
+            setHasNext(res.pageInfo.hasNextPage);
+        } catch (error) {
+            toast.error(getErrorMessage(error, 'Ошибка загрузки заявок'));
+        } finally {
+            setIsLoading(false);
+        }
+    }, [activeTab, requestFilter]);
+
+    useEffect(() => { void fetchRequests(); }, [fetchRequests]);
+
     useEffect(() => {
         if (!connection) return;
         connection.on("NewRequestCreated", (newRequest: GetRequestResponse) => {
@@ -161,30 +296,11 @@ export const RequestsPage = () => {
             connection.off('RequestMerged', handleRequestMerged);
             connection.off('RequestActivity', handleRequestActivity);
         };
-    }, [connection, activeTab, currentUser?.id]);
-
-    const fetchRequests = async () => {
-        setIsLoading(true);
-        try {
-            const res = activeTab === 'received'
-                ? await requestService.getAll({ page, pageSize })
-                : await requestService.getMy({ page, pageSize });
-            setRequests(res.items);
-            setTotalPages(res.pageInfo.totalPages);
-            setHasPrev(res.pageInfo.hasPreviousPage);
-            setHasNext(res.pageInfo.hasNextPage);
-        } catch (error) {
-            toast.error(getErrorMessage(error, 'Ошибка загрузки заявок'));
-        } finally {
-            setIsLoading(false);
-        }
-    };
-
-    useEffect(() => { fetchRequests(); }, [page, pageSize, activeTab]);
+    }, [connection, activeTab, currentUser?.id, fetchRequests]);
 
     const handleTabChange = (tab: TabType) => {
         setActiveTab(tab);
-        setSearchParams({ page: '1' });
+        setSearchParams(previous => updateSearchParams(previous, {}));
     };
 
     const handleAttachClick = (e: React.MouseEvent<HTMLButtonElement>) => {
@@ -409,7 +525,7 @@ export const RequestsPage = () => {
             setIsPhoneModalOpen(false);
             toast.success('Заявка по звонку создана');
             setActiveTab('received');
-            setSearchParams({ page: '1' });
+            setSearchParams(previous => updateSearchParams(previous, {}));
         } catch (error) {
             toast.error(getErrorMessage(error, 'Не удалось создать заявку по звонку'));
         } finally {
@@ -543,12 +659,152 @@ export const RequestsPage = () => {
             />
 
             <div className="data-card">
-                <TableToolbar searchPlaceholder="Поиск заявок..." />
+                <TableToolbar
+                    searchPlaceholder="Поиск заявок..."
+                    searchValue={searchInput}
+                    onSearch={setSearchInput}
+                    filters={
+                        <button
+                            type="button"
+                            className={`filter-btn ${isFiltersOpen ? 'active' : ''}`}
+                            onClick={() => setIsFiltersOpen(prev => !prev)}
+                        >
+                            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2">
+                                <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon>
+                            </svg>
+                            Фильтры
+                            {activeFilterCount > 0 && <span className="filter-count">{activeFilterCount}</span>}
+                        </button>
+                    }
+                />
+
+                {isFiltersOpen && (
+                    <div className="filters-panel">
+                        <div className="filter-field">
+                            <label>Статус</label>
+                            <MultiSelectChips
+                                options={statusFilterOptions}
+                                value={selectedStatuses}
+                                onChange={values => applyFilterPatch({ statuses: values })}
+                            />
+                        </div>
+
+                        <div className="filter-field">
+                            <label>Приоритет</label>
+                            <MultiSelectChips
+                                options={priorityOptions}
+                                value={selectedPriorities}
+                                onChange={values => applyFilterPatch({ priorities: values })}
+                            />
+                        </div>
+
+                        <div className="filter-field">
+                            <label>Тип</label>
+                            <MultiSelectChips
+                                options={typeOptions}
+                                value={selectedTypes}
+                                onChange={values => applyFilterPatch({ types: values })}
+                            />
+                        </div>
+
+                        <div className="filter-field">
+                            <label>Учреждение</label>
+                            <MultiSelectDropdown
+                                label="Учреждения"
+                                options={availableInstitutions.map(inst => ({ value: inst.id, label: inst.name }))}
+                                value={selectedInstitutionIds}
+                                onChange={values => applyFilterPatch({ institutionIds: values })}
+                                loading={institutionsLoading}
+                            />
+                        </div>
+
+                        {hasTabs && (
+                            <div className="filter-field">
+                                <label>Оператор</label>
+                                <select
+                                    className="filter-select"
+                                    value={operatorId}
+                                    onChange={event => applyFilterPatch({ operatorId: event.target.value || null })}
+                                >
+                                    <option value="">Все операторы</option>
+                                    {operators.map(operator => (
+                                        <option key={operator.id} value={operator.id}>{operator.operatorFullName}</option>
+                                    ))}
+                                </select>
+                            </div>
+                        )}
+
+                        <div className="filter-field">
+                            <label>Создана</label>
+                            <div className="filter-date-range">
+                                <input
+                                    type="date"
+                                    className="filter-input"
+                                    aria-label="Дата создания с"
+                                    value={createdFrom}
+                                    onChange={event => applyFilterPatch({ createdFrom: event.target.value || null })}
+                                />
+                                <span>—</span>
+                                <input
+                                    type="date"
+                                    className="filter-input"
+                                    aria-label="Дата создания по"
+                                    value={createdTo}
+                                    onChange={event => applyFilterPatch({ createdTo: event.target.value || null })}
+                                />
+                            </div>
+                        </div>
+
+                        <div className="filter-field">
+                            <label>Сортировка</label>
+                            <select
+                                className="filter-select"
+                                value={requestSortOptions.some(option => option.value === sortBy) ? sortBy : 'createdAt'}
+                                onChange={event => applyFilterPatch({ sortBy: event.target.value === 'createdAt' ? null : event.target.value })}
+                            >
+                                {requestSortOptions.map(option => (
+                                    <option key={option.value} value={option.value}>{option.label}</option>
+                                ))}
+                            </select>
+                        </div>
+
+                        <div className="filter-field">
+                            <label>Направление</label>
+                            <select
+                                className="filter-select"
+                                value={descending ? 'desc' : 'asc'}
+                                onChange={event => applyFilterPatch({ descending: event.target.value === 'desc' ? null : 'false' })}
+                            >
+                                <option value="desc">По убыванию</option>
+                                <option value="asc">По возрастанию</option>
+                            </select>
+                        </div>
+
+                        <div className="filter-actions">
+                            <button type="button" className="action-btn-secondary" onClick={clearFilters}>
+                                Сбросить фильтры
+                            </button>
+                        </div>
+                    </div>
+                )}
+
                 <DataTable<GetRequestResponse> columns={columns} data={requests} isLoading={isLoading} onRowClick={(item) => navigate(`/requests/${item.id}`)} emptyMessage="Заявки не найдены" />
                 <div className="pagination">
-                    <button className="action-btn-secondary" disabled={!hasPrev} onClick={() => setSearchParams({ page: (page - 1).toString() })}>Назад</button>
+                    <button
+                        className="action-btn-secondary"
+                        disabled={!hasPrev}
+                        onClick={() => setSearchParams(previous => updateSearchParams(previous, { page: (page - 1).toString() }, false))}
+                    >
+                        Назад
+                    </button>
                     <span className="pagination-info">Страница {page} из {totalPages === 0 ? 1 : totalPages}</span>
-                    <button className="action-btn-secondary" disabled={!hasNext} onClick={() => setSearchParams({ page: (page + 1).toString() })}>Вперед</button>
+                    <button
+                        className="action-btn-secondary"
+                        disabled={!hasNext}
+                        onClick={() => setSearchParams(previous => updateSearchParams(previous, { page: (page + 1).toString() }, false))}
+                    >
+                        Вперед
+                    </button>
                 </div>
             </div>
 

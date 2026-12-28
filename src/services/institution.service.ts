@@ -1,10 +1,9 @@
 import { institutionApi } from '../api/institution.api';
-import type { CreateInstitutionRequest } from '../types/institution.types';
-import type {PaginationParams} from '../types/common.types'
+import type { CreateInstitutionRequest, InstitutionFilterParams } from '../types/institution.types';
 
 export const institutionService = {
-    getAll: async (pageData: PaginationParams) => {
-        return await institutionApi.getAll(pageData);
+    getAll: async (filter: InstitutionFilterParams) => {
+        return await institutionApi.getAll(filter);
     },
 
     getById: async (id: string) => {

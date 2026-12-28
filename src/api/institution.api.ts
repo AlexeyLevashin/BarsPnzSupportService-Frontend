@@ -1,10 +1,10 @@
 import {axiosInstance} from "./axiosInstance";
-import type {CreateInstitutionRequest, CreateInstitutionResponse, InstitutionResponse} from "../types/institution.types";
-import type {PagedResponse, PaginationParams} from "../types/common.types";
+import type {CreateInstitutionRequest, CreateInstitutionResponse, InstitutionFilterParams, InstitutionResponse} from "../types/institution.types";
+import type {PagedResponse} from "../types/common.types";
 
 export const institutionApi = {
-    getAll: async (pageData: PaginationParams): Promise<PagedResponse<InstitutionResponse>> => {
-        const response = await axiosInstance.get('/institutions', { params: pageData });
+    getAll: async (filter: InstitutionFilterParams): Promise<PagedResponse<InstitutionResponse>> => {
+        const response = await axiosInstance.get('/institutions', { params: filter });
         return response.data as PagedResponse<InstitutionResponse>;
     },
     getById: async (id: string): Promise<InstitutionResponse> => {

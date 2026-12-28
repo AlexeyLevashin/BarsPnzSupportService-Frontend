@@ -1,10 +1,9 @@
 import { employeeApi } from '../api/employee.api';
-import type { CreateEmployeeRequest } from '../types/employee.types';
-import type { PaginationParams } from '../types/common.types';
+import type { CreateEmployeeRequest, EmployeeFilterParams } from '../types/employee.types';
 
 export const employeeService = {
-    getAll: async (pageData: PaginationParams) => {
-        return await employeeApi.getAll(pageData);
+    getAll: async (filter: EmployeeFilterParams) => {
+        return await employeeApi.getAll(filter);
     },
 
     create: async (data: CreateEmployeeRequest) => {

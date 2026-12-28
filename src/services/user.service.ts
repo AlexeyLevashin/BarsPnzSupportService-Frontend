@@ -1,5 +1,6 @@
 import { userApi } from '../api/user.api';
 import type { CreateUserByAdminRequest, CreateUserWithEmployeeRequest, UpdateUserPasswordRequest } from '../types/user.types';
+import type { NotificationSettings } from '../types/user.types';
 import type { PaginationParams } from '../types/common.types';
 
 export const userService = {
@@ -47,5 +48,13 @@ export const userService = {
 
     revokeAccess: async (id: string) => {
         return await userApi.revokeAccess(id);
+    },
+
+    getNotificationSettings: async (): Promise<NotificationSettings> => {
+        return await userApi.getNotificationSettings();
+    },
+
+    updateNotificationSettings: async (request: NotificationSettings) => {
+        await userApi.updateNotificationSettings(request);
     }
 };

@@ -1,3 +1,7 @@
+import type { PagedFilterParams } from './common.types';
+
+export type InstitutionFilterParams = PagedFilterParams;
+
 export interface InstitutionResponse {
     id: string;
     name: string;

@@ -3,7 +3,9 @@ import { tokenUtil } from '../lib/token';
 import {authService} from "../services/auth.service";
 
 export const axiosInstance = axios.create({
-    baseURL: '/api'
+    baseURL: '/api',
+    // Массивы передаём повторяющимися query-параметрами: statuses=New&statuses=Closed
+    paramsSerializer: { indexes: null }
 });
 
 axiosInstance.interceptors.request.use(

@@ -1,4 +1,6 @@
 // types/request.types.ts
+import type { PagedFilterParams } from './common.types';
+
 export enum Priority {
     Normal = 'Normal',
     High = 'High',
@@ -20,6 +22,16 @@ export enum RequestStatus {
     Canceled = 'Canceled',
     Analysis = 'Analysis',
     Merged = 'Merged'
+}
+
+export interface RequestFilterParams extends PagedFilterParams {
+    statuses?: RequestStatus[] | undefined;
+    priorities?: Priority[] | undefined;
+    types?: RequestType[] | undefined;
+    institutionIds?: string[] | undefined;
+    operatorId?: string | undefined;
+    createdFrom?: string | undefined;
+    createdTo?: string | undefined;
 }
 
 export interface GetRequestResponse {

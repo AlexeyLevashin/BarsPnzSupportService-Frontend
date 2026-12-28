@@ -11,6 +11,11 @@
     "declaration": true,
     "declarationMap": true,
 
+    // Vite сам собирает код: tsc используется только для проверки типов.
+    // Без noEmit "tsc && vite build" высыпает .js/.d.ts прямо в src,
+    // и Vite начинает отдавать устаревшие .js вместо .tsx.
+    "noEmit": true,
+
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,
     "strict": true,

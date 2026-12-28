@@ -1,4 +1,12 @@
-import type { UserInstitutionResponse } from './user.types';
+import type { PagedFilterParams } from './common.types';
+import type { UserInstitutionResponse, UserRole } from './user.types';
+
+export interface EmployeeFilterParams extends PagedFilterParams {
+    institutionIds?: string[] | undefined;
+    jobTitleId?: string | undefined;
+    isUser?: boolean | undefined;
+    role?: UserRole | undefined;
+}
 
 export interface CreateEmployeeRequest {
     name: string;

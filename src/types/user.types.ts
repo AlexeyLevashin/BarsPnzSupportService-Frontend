@@ -60,3 +60,9 @@ export interface UpdateUserPasswordRequest {
     newPassword: string;
     confirmNewPassword: string;
 }
+
+// Настройки уведомлений: true = включены (GET и PUT имеют одинаковую форму)
+export interface NotificationSettings {
+    requestReplies: boolean;
+    requestStatusChanges: boolean;
+}

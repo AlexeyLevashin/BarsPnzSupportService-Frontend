@@ -1,11 +1,12 @@
 import React, { type ReactNode } from 'react';
 interface TableToolbarProps {
     searchPlaceholder?: string;
+    searchValue?: string;
     onSearch?: (value: string) => void;
     filters?: ReactNode;
 }
 
-export const TableToolbar: React.FC<TableToolbarProps> = ({ searchPlaceholder, onSearch, filters }) => {
+export const TableToolbar: React.FC<TableToolbarProps> = ({ searchPlaceholder, searchValue, onSearch, filters }) => {
     return (
         <div className="table-toolbar">
             <div className="filters">
@@ -21,6 +22,7 @@ export const TableToolbar: React.FC<TableToolbarProps> = ({ searchPlaceholder, o
                     <input
                         type="text"
                         placeholder={searchPlaceholder}
+                        value={searchValue}
                         onChange={(e) => onSearch && onSearch(e.target.value)}
                     />
                 </div>

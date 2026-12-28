@@ -5,7 +5,8 @@ import type {
     CreateUserByAdminRequest,
     CreateUserWithEmployeeRequest,
     GetOperatorResponse,
-    UpdateUserPasswordRequest
+    UpdateUserPasswordRequest,
+    NotificationSettings
 } from "../types/user.types";
 import type {PagedResponse, PaginationParams} from "../types/common.types";
 
@@ -67,5 +68,14 @@ export const userApi = {
 
     revokeAccess: async (id: string): Promise<void> => {
         await axiosInstance.delete(`/users/${id}`);
+    },
+
+    getNotificationSettings: async (): Promise<NotificationSettings> => {
+        const response = await axiosInstance.get('/users/notification-settings');
+        return response.data as NotificationSettings;
+    },
+
+    updateNotificationSettings: async (request: NotificationSettings): Promise<void> => {
+        await axiosInstance.put('/users/notification-settings', request);
     }
 }

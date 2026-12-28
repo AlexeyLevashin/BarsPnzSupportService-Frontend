@@ -1,18 +1,27 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { institutionService } from '../services/institution.service';
 import { employeeService } from '../services/employee.service';
 import { jobTitleService } from '../services/jobTitle.service';
-import type { InstitutionResponse, CreateInstitutionRequest } from '../types/institution.types';
+import type { InstitutionResponse, CreateInstitutionRequest, InstitutionFilterParams } from '../types/institution.types';
 import type { GetEmployeeResponse } from '../types/employee.types';
 import type { GetJobTitleResponse } from '../types/jobTitle.types';
 import toast from 'react-hot-toast';
 import { getErrorMessage } from '../lib/errorHandler';
+import { useDebouncedValue } from '../hooks/useDebouncedValue';
+import { parsePage, updateSearchParams } from '../lib/filterParams';
 import '../css/institution.css';
+import '../css/filters.css';
 
 import { PageHeader } from '../components/ui/PageHeader';
 import { TableToolbar } from '../components/ui/TableToolbar';
 import { DataTable, type ColumnDef } from '../components/ui/DataTable';
+
+const institutionSortOptions = [
+    { value: 'name', label: 'По наименованию' },
+    { value: 'inn', label: 'По ИНН' },
+    { value: 'createdAt', label: 'По дате добавления' },
+];
 
 const emptyForm: CreateInstitutionRequest = {
     name: '',
@@ -35,8 +44,15 @@ const formatEmployeeFio = (emp: { surname: string | null; name: string | null; p
 
 export const InstitutionsPage = () => {
     const [searchParams, setSearchParams] = useSearchParams();
-    const page = parseInt(searchParams.get('page') || '1', 10);
-    const pageSize = parseInt(searchParams.get('pageSize') || '10', 10);
+    const page = parsePage(searchParams.get('page'));
+    const pageSize = parsePage(searchParams.get('pageSize'), 10);
+
+    const urlSearch = searchParams.get('search') ?? '';
+    const [searchInput, setSearchInput] = useState(urlSearch);
+    const debouncedSearch = useDebouncedValue(searchInput, 300);
+    const sortBy = searchParams.get('sortBy') ?? 'name';
+    const descending = searchParams.get('descending') !== 'false';
+    const [isFiltersOpen, setIsFiltersOpen] = useState(false);
 
     const [institutions, setInstitutions] = useState<InstitutionResponse[]>([]);
     const [employees, setEmployees] = useState<GetEmployeeResponse[]>([]);
@@ -55,10 +71,35 @@ export const InstitutionsPage = () => {
     const [headForm, setHeadForm] = useState({ ...emptyHeadForm });
     const [isSaving, setIsSaving] = useState(false);
 
-    const fetchInstitutions = async () => {
+    const applyFilterPatch = useCallback((patch: Record<string, string | string[] | null | undefined>) => {
+        setSearchParams(previous => updateSearchParams(previous, patch));
+    }, [setSearchParams]);
+
+    useEffect(() => {
+        // Пропускаем синхронизацию для собственного обновления URL из debounce,
+        // чтобы не затирать символы, набранные пользователем во время запроса.
+        if (urlSearch === debouncedSearch.trim()) return;
+        setSearchInput(urlSearch);
+    }, [urlSearch, debouncedSearch]);
+
+    useEffect(() => {
+        const normalized = debouncedSearch.trim();
+        if (normalized === urlSearch) return;
+        applyFilterPatch({ search: normalized || null });
+    }, [debouncedSearch, urlSearch, applyFilterPatch]);
+
+    const institutionFilter = useMemo<InstitutionFilterParams>(() => ({
+        page,
+        pageSize,
+        search: urlSearch || undefined,
+        sortBy,
+        descending,
+    }), [page, pageSize, urlSearch, sortBy, descending]);
+
+    const fetchInstitutions = useCallback(async () => {
         setIsLoading(true);
         try {
-            const res = await institutionService.getAll({ page, pageSize });
+            const res = await institutionService.getAll(institutionFilter);
             setInstitutions(res.items);
             setTotalPages(res.pageInfo.totalPages);
             setHasPrev(res.pageInfo.hasPreviousPage);
@@ -68,20 +109,28 @@ export const InstitutionsPage = () => {
         } finally {
             setIsLoading(false);
         }
-    };
+    }, [institutionFilter]);
 
     const fetchEmployees = async () => {
         try {
-            const res = await employeeService.getAll({ page: 1, pageSize: 1000 });
-            setEmployees(res.items);
+            const loaded: GetEmployeeResponse[] = [];
+            let pageNumber = 1;
+            let hasNextPage = true;
+            while (hasNextPage) {
+                const res = await employeeService.getAll({ page: pageNumber, pageSize: 50 });
+                loaded.push(...res.items);
+                hasNextPage = res.pageInfo.hasNextPage;
+                pageNumber++;
+            }
+            setEmployees(loaded);
         } catch (error) {
             console.error(getErrorMessage(error, 'Ошибка загрузки сотрудников'));
         }
     };
 
     useEffect(() => {
-        fetchInstitutions();
-    }, [page, pageSize]);
+        void fetchInstitutions();
+    }, [fetchInstitutions]);
 
     useEffect(() => {
         fetchEmployees();
@@ -274,7 +323,21 @@ export const InstitutionsPage = () => {
     };
 
     const handlePageChange = (newPage: number) => {
-        setSearchParams({ page: newPage.toString(), pageSize: pageSize.toString() });
+        setSearchParams(previous => updateSearchParams(previous, { page: newPage.toString() }, false));
+    };
+
+    const activeFilterCount =
+        (urlSearch ? 1 : 0) +
+        (sortBy !== 'name' ? 1 : 0) +
+        (searchParams.get('descending') === 'false' ? 1 : 0);
+
+    const clearFilters = () => {
+        setSearchInput('');
+        applyFilterPatch({
+            search: null,
+            sortBy: null,
+            descending: null,
+        });
     };
 
     const formatHead = (inst: InstitutionResponse) => {
@@ -306,15 +369,57 @@ export const InstitutionsPage = () => {
             <div className="data-card">
                 <TableToolbar
                     searchPlaceholder="Поиск учреждений..."
+                    searchValue={searchInput}
+                    onSearch={setSearchInput}
                     filters={
-                        <button className="filter-btn">
+                        <button
+                            type="button"
+                            className={`filter-btn ${isFiltersOpen ? 'active' : ''}`}
+                            onClick={() => setIsFiltersOpen(prev => !prev)}
+                        >
                             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2">
                                 <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon>
                             </svg>
                             Фильтры
+                            {activeFilterCount > 0 && <span className="filter-count">{activeFilterCount}</span>}
                         </button>
                     }
                 />
+
+                {isFiltersOpen && (
+                    <div className="filters-panel">
+                        <div className="filter-field">
+                            <label>Сортировка</label>
+                            <select
+                                className="filter-select"
+                                value={institutionSortOptions.some(option => option.value === sortBy) ? sortBy : 'name'}
+                                onChange={event => applyFilterPatch({ sortBy: event.target.value === 'name' ? null : event.target.value })}
+                            >
+                                {institutionSortOptions.map(option => (
+                                    <option key={option.value} value={option.value}>{option.label}</option>
+                                ))}
+                            </select>
+                        </div>
+
+                        <div className="filter-field">
+                            <label>Направление</label>
+                            <select
+                                className="filter-select"
+                                value={descending ? 'desc' : 'asc'}
+                                onChange={event => applyFilterPatch({ descending: event.target.value === 'desc' ? null : 'false' })}
+                            >
+                                <option value="desc">По убыванию</option>
+                                <option value="asc">По возрастанию</option>
+                            </select>
+                        </div>
+
+                        <div className="filter-actions">
+                            <button type="button" className="action-btn-secondary" onClick={clearFilters}>
+                                Сбросить фильтры
+                            </button>
+                        </div>
+                    </div>
+                )}
 
                 <DataTable<InstitutionResponse>
                     columns={columns}
